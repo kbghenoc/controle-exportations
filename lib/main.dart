@@ -19,7 +19,7 @@ final _fmt = DateFormat('dd/MM/yyyy HH:mm');
 const fond = Color(0xFF0B0F14);
 const carte = Color(0xFF151C24);
 const carte2 = Color(0xFF1B2531);
-const bordure = Color(0xFF243140);
+const bordure = Color(0xFF243 140);
 const accent = Color(0xFF2DD4BF);
 const accent2 = Color(0xFF38BDF8);
 const gris = Color(0xFF94A3B8);
@@ -245,7 +245,6 @@ class AppPro extends StatelessWidget {
         title: 'Controle Exportations Pro',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
-          useMaterialDesign: true,
           brightness: Brightness.dark,
           scaffoldBackgroundColor: fond,
           colorScheme: const ColorScheme.dark(
