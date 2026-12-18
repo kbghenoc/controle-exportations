@@ -102,8 +102,8 @@ List<String> alertes(Map<String, dynamic> insp) {
       if (n != null && n > 0) vals[f.id] = n;
     }
     if (vals.length > 1) {
-      final min = vals.values.reduce(min), max = vals.values.reduce(max);
-      if (max > 0 && (max - min) / max > 0.005) {
+      final vMin = vals.values.reduce(min), vMax = vals.values.reduce(max);
+      if (vMax > 0 && (vMax - vMin) / vMax > 0.005) {
         a.add('Incoherence $cle : ${vals.entries.map((e) => '${e.key}=${e.value}').join(' / ')}');
       }
     }
@@ -256,7 +256,6 @@ class _HomePageState extends State<HomePage> {
   List<String> emailsChef = [];
   final recherche = TextEditingController();
 
-  // Chaque compte a ses propres tiroirs de donnees
   String get kSocietes => 'societes_${widget.user['email']}';
   String get kInspections => 'inspections_${widget.user['email']}';
   String get kJournal => 'journal_${widget.user['email']}';
