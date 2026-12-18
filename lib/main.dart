@@ -73,36 +73,29 @@ class _SplashState extends State<SplashCinematique> with SingleTickerProviderSta
         final camionX = -140 + (largeur + 280) * Curves.easeInOut.transform(min(t * 1.15, 1));
         final titreOpacite = ((t - 0.25) / 0.4).clamp(0.0, 1.0);
         return Stack(children: [
-          // Etoiles / points lumineux
           for (int i = 0; i < 26; i++)
             Positioned(
               left: (i * 53) % largeur, top: 40.0 + (i * 37) % 320,
               child: Opacity(opacity: 0.25 + 0.55 * ((t * 3 + i / 26) % 1),
                   child: const Icon(Icons.circle, size: 3, color: Colors.white)),
             ),
-          // Route
           Positioned(left: 0, right: 0, bottom: 190, child: Container(height: 4, color: accent.withOpacity(0.7))),
           Positioned(left: 0, right: 0, bottom: 150, child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: List.generate(9, (_) => Container(width: 34, height: 5, color: Colors.white24)),
           )),
-          // Camion
-          Positioned(left: camionX, bottom: 196, child: Column(children: [
-            Icon(Icons.local_shipping, size: 110, color: accent,
-                shadows: [Shadow(color: accent.withOpacity(0.8), blurRadius: 34)]),
-          ])),
-          // Titre
+          Positioned(left: camionX, bottom: 196, child: Icon(Icons.local_shipping, size: 110, color: accent,
+              shadows: [Shadow(color: accent.withOpacity(0.8), blurRadius: 34)])),
           Center(child: Opacity(opacity: titreOpacite, child: Transform.translate(
             offset: Offset(0, 26 * (1 - titreOpacite)),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               const Text('CONTROLE', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w900, letterSpacing: 6)),
               const Text('EXPORTATIONS', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w900, letterSpacing: 6, color: accent)),
               const SizedBox(height: 10),
-              const Text('13 formulaires • Confrontation automatique • Rapport pro',
+              const Text('13 formulaires - Confrontation automatique - Rapport pro',
                   style: TextStyle(color: texte2, letterSpacing: 1)),
             ]),
           ))),
-          // Progression
           Positioned(left: 44, right: 44, bottom: 74, child: Column(children: [
             ClipRRect(borderRadius: BorderRadius.circular(8),
                 child: LinearProgressIndicator(value: t, minHeight: 7,
@@ -160,8 +153,18 @@ const formulaires = <FormDef>[
   FormDef('F13', 'Rapport final', [...communs, Champ('masse', 'Masse finale kg', 'n'), Champ('valeur', 'Valeur finale USD', 'n'), Champ('scelle', 'Numero scelle'), Champ('conclusion', 'Conclusion'), Champ('dateDoc', 'Date rapport', 'd')]),
 ];
 
-// ---------- Confrontation entre formulaires ----------
+// ---------- Confrontation progressive entre formulaires ----------
+// La comparaison n'existe qu'a partir de 2 formulaires remplis.
+// Chaque alerte mentionne les formulaires ET les valeurs contraires.
+int formsRemplis(Map<String, dynamic> insp) {
+  final forms = Map<String, dynamic>.from(insp['forms'] ?? {});
+  return formulaires.where((f) {
+    final m = forms[f.id] as Map?;
+    return m != null && m.values.any((e) => e.toString().trim().isNotEmpty);
+  }).length;
+}
 List<String> alertes(Map<String, dynamic> insp) {
+  if (formsRemplis(insp) < 2) return []; // pas encore de comparaison possible
   final forms = Map<String, dynamic>.from(insp['forms'] ?? {});
   final a = <String>[];
   String val(String f, String cle) => ((forms[f] as Map?)?[cle] ?? '').toString().trim();
@@ -188,12 +191,14 @@ List<String> alertes(Map<String, dynamic> insp) {
   }
   final m = nombre(val('F05', 'masse')), p = nombre(val('F05', 'prix')), v = nombre(val('F05', 'valeur'));
   if (m != null && p != null && v != null && v > 0 && ((m * p) - v).abs() / v > 0.005) {
-    a.add('F05 calcul faux : $m x $p = ${m * p} mais valeur ecrite $v');
+    a.add('F05 calcul faux : masse $m x prix $p = ${m * p} mais valeur ecrite $v');
   }
   DateTime? d(String f, String cle) => DateTime.tryParse(val(f, cle));
   void ordre(String f1, String c1, String l1, String f2, String c2, String l2) {
     final d1 = d(f1, c1), d2 = d(f2, c2);
-    if (d1 != null && d2 != null && d1.isAfter(d2)) a.add('Dates : $l1 (${val(f1, c1)}) apres $l2 (${val(f2, c2)})');
+    if (d1 != null && d2 != null && d1.isAfter(d2)) {
+      a.add('Dates contraires : $f1 $l1 = ${val(f1, c1)} apres $f2 $l2 = ${val(f2, c2)}');
+    }
   }
   ordre('F04', 'datePrelevement', 'prelevement', 'F04', 'dateDoc', 'resultat analyse');
   ordre('F04', 'dateDoc', 'analyse', 'F08', 'dateDoc', 'autorisation Mines');
@@ -203,17 +208,22 @@ List<String> alertes(Map<String, dynamic> insp) {
   ordre('F11', 'dateDepart', 'depart', 'F11', 'dateArrivee', 'arrivee');
   ordre('F02', 'dateDoc', 'licence', 'F02', 'dateExpiration', 'expiration licence');
   final exp = d('F02', 'dateExpiration'), dep = d('F11', 'dateDepart');
-  if (exp != null && dep != null && dep.isAfter(exp)) a.add('Licence expiree avant le depart');
-  if (val('F10', 'dateDoc').isNotEmpty && val('F10', 'scelle').isEmpty) a.add('F10 date de scelle sans numero de scelle');
+  if (exp != null && dep != null && dep.isAfter(exp)) {
+    a.add('Licence expiree : F02 expiration = ${val('F02', 'dateExpiration')} avant F11 depart = ${val('F11', 'dateDepart')}');
+  }
+  if (val('F10', 'dateDoc').isNotEmpty && val('F10', 'scelle').isEmpty) {
+    a.add('F10 : date de scelle = ${val('F10', 'dateDoc')} sans numero de scelle');
+  }
   return a;
 }
-int formsRemplis(Map<String, dynamic> insp) {
-  final forms = Map<String, dynamic>.from(insp['forms'] ?? {});
-  return formulaires.where((f) {
-    final m = forms[f.id] as Map?;
-    return m != null && m.values.any((e) => e.toString().trim().isNotEmpty);
-  }).length;
+// Etat de conformite : EN ATTENTE avant 2 formulaires, CONFORME seulement
+// apres comparaison reelle sans contradiction, sinon ALERTES.
+String etatConformite(Map<String, dynamic> insp) {
+  if (formsRemplis(insp) < 2) return 'EN ATTENTE';
+  return alertes(insp).isEmpty ? 'CONFORME' : 'ALERTES';
 }
+Color couleurEtat(String etat) =>
+    etat == 'CONFORME' ? Colors.green.shade800 : etat == 'ALERTES' ? Colors.red.shade800 : Colors.orange.shade800;
 
 // ---------- Demarrage / session ----------
 class Demarrage extends StatefulWidget { const Demarrage({super.key}); @override State<Demarrage> createState() => _DemarrageState(); }
@@ -237,10 +247,13 @@ class _DemarrageState extends State<Demarrage> {
   }
 }
 
-Widget champTexte(TextEditingController ctl, String label, {bool secret = false, TextInputType? clavier}) => Padding(
+Widget champTexte(TextEditingController ctl, String label,
+        {bool secret = false, TextInputType? clavier, bool actif = true}) =>
+    Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(controller: ctl, obscureText: secret, keyboardType: clavier,
-          decoration: InputDecoration(labelText: label)),
+      child: TextField(controller: ctl, obscureText: secret, keyboardType: clavier, enabled: actif,
+          decoration: InputDecoration(labelText: label,
+              suffixIcon: actif ? null : const Icon(Icons.lock, size: 17, color: texte2))),
     );
 void message(BuildContext c, String t) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(t)));
 
@@ -434,13 +447,14 @@ class _HomePageState extends State<HomePage> {
         'id': DateTime.now().millisecondsSinceEpoch.toString(),
         'code': 'INSP-${DateTime.now().toString().replaceAll(RegExp(r'[^0-9]'), '').substring(0, 14)}',
         'societeId': soc?['id'] ?? (societes.isNotEmpty ? societes.first['id'] : ''),
-        'statut': 'En cours', 'forms': {}, 'pieces': [], 'creeLe': maintenant(),
+        'statut': 'En cours', 'forms': {}, 'coches': [], 'pieces': [], 'creeLe': maintenant(),
       };
 
-  // ---------- PDF pro avec tableaux ----------
+  // ---------- PDF pro avec tableaux, sans caracteres carres ----------
   Future<File> _pdf(Map<String, dynamic> insp) async {
     final soc = societes.where((e) => e['id'] == insp['societeId']);
     final al = alertes(insp);
+    final etat = etatConformite(insp);
     final forms = Map<String, dynamic>.from(insp['forms'] ?? {});
     final pieces = (insp['pieces'] as List?) ?? [];
     const bleu = PdfColor.fromInt(0xFF0F172A);
@@ -467,7 +481,7 @@ class _HomePageState extends State<HomePage> {
     final doc = pw.Document();
     doc.addPage(pw.MultiPage(
       margin: const pw.EdgeInsets.all(28),
-      footer: (c) => pw.Text('Controle Exportations • ${insp['code']} • Page ${c.pageNumber}/${c.pagesCount}',
+      footer: (c) => pw.Text('Controle Exportations - ${insp['code']} - Page ${c.pageNumber}/${c.pagesCount}',
           style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey)),
       build: (c) => [
         pw.Container(
@@ -480,9 +494,10 @@ class _HomePageState extends State<HomePage> {
             ]),
             pw.Container(
               padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: pw.BoxDecoration(color: al.isEmpty ? PdfColors.green : PdfColors.red,
+              decoration: pw.BoxDecoration(
+                  color: etat == 'CONFORME' ? PdfColors.green : etat == 'ALERTES' ? PdfColors.red : PdfColors.orange,
                   borderRadius: const pw.BorderRadius.all(pw.Radius.circular(20))),
-              child: pw.Text(al.isEmpty ? 'CONFORME' : '${al.length} ALERTES',
+              child: pw.Text(etat == 'ALERTES' ? '${al.length} ALERTES' : etat,
                   style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold)),
             ),
           ]),
@@ -492,6 +507,7 @@ class _HomePageState extends State<HomePage> {
           ['INFORMATIONS GENERALES', ''],
           ['Code inspection', '${insp['code']}'],
           ['Statut', '${insp['statut']}'],
+          ['Etat de conformite', etat],
           ['Inspecteur', '${widget.user['nom']} (${widget.user['email']})'],
           ['Societe', soc.isEmpty ? '-' : '${soc.first['nom']}'],
           ['RCCM', soc.isEmpty ? '-' : '${soc.first['rccm']}'],
@@ -504,14 +520,16 @@ class _HomePageState extends State<HomePage> {
         pw.SizedBox(height: 14),
         pw.Text('RESULTAT DE LA CONFRONTATION', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
         pw.SizedBox(height: 6),
-        if (al.isEmpty)
-          tableau([['Resultat', 'Aucune incoherence detectee entre les formulaires remplis']])
+        if (etat == 'EN ATTENTE')
+          tableau([['Resultat', 'Comparaison impossible : ${formsRemplis(insp)} formulaire(s) rempli(s). La conformite exige au moins 2 formulaires compares.']])
+        else if (al.isEmpty)
+          tableau([['Resultat', 'CONFORME : les ${formsRemplis(insp)} formulaires remplis sont d accord entre eux, aucune valeur contraire.']])
         else
           pw.Table(border: pw.TableBorder.all(color: gris, width: 0.7),
               columnWidths: const {0: pw.FlexColumnWidth(0.4), 1: pw.FlexColumnWidth(4)},
               children: [
                 pw.TableRow(children: [cellule('N', gras: true, fondC: PdfColors.red, couleur: PdfColors.white),
-                    cellule('Incoherence detectee', gras: true, fondC: PdfColors.red, couleur: PdfColors.white)]),
+                    cellule('Formulaires et valeurs contraires', gras: true, fondC: PdfColors.red, couleur: PdfColors.white)]),
                 for (int i = 0; i < al.length; i++)
                   pw.TableRow(children: [cellule('${i + 1}'), cellule(al[i])]),
               ]),
@@ -527,7 +545,7 @@ class _HomePageState extends State<HomePage> {
           pw.Container(
             padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: const pw.BoxDecoration(color: bleu, borderRadius: pw.BorderRadius.all(pw.Radius.circular(6))),
-            child: pw.Text('${f.id} — ${f.titre}',
+            child: pw.Text('${f.id} - ${f.titre}',
                 style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 12)),
           ),
           pw.SizedBox(height: 6),
@@ -556,10 +574,11 @@ class _HomePageState extends State<HomePage> {
   Future<void> _envoyerEmailChef(Map<String, dynamic> insp) async {
     if (emailsChef.isEmpty) return message(context, 'Ajoute d abord un e-mail de chef dans Parametres');
     final al = alertes(insp);
-    final corps = 'Rapport ${insp['code']}\nFormulaires : ${formsRemplis(insp)}/13\nPieces jointes : ${(insp['pieces'] as List).length}\n'
-        '${al.isEmpty ? 'CONFORME' : 'Alertes :\n${al.map((e) => '- $e').join('\n')}'}'
+    final etat = etatConformite(insp);
+    final corps = 'Rapport ${insp['code']}\nEtat : $etat\nFormulaires : ${formsRemplis(insp)}/13\nPieces jointes : ${(insp['pieces'] as List).length}\n'
+        '${etat == 'EN ATTENTE' ? 'Comparaison a partir du 2e formulaire.' : al.isEmpty ? 'Aucune valeur contraire.' : 'Valeurs contraires :\n${al.map((e) => '- $e').join('\n')}'}'
         '\n\nLe PDF est a joindre depuis le bouton Partager.';
-    final uri = Uri.parse('mailto:${emailsChef.join(',')}?subject=${Uri.encodeComponent('Rapport ${insp['code']}')}&body=${Uri.encodeComponent(corps)}');
+    final uri = Uri.parse('mailto:${emailsChef.join(',')}?subject=${Uri.encodeComponent('Rapport ${insp['code']} - $etat')}&body=${Uri.encodeComponent(corps)}');
     if (await canLaunchUrl(uri)) { await launchUrl(uri); await _log('E-mail rapport ${insp['code']} vers ${emailsChef.join(', ')}'); }
     else message(context, 'Aucune application e-mail trouvee');
   }
@@ -568,7 +587,7 @@ class _HomePageState extends State<HomePage> {
   String _csvCell(Object? v) => '"${(v ?? '').toString().replaceAll('"', '""')}"';
   Future<void> _exportExcel() async {
     final lignes = <String>[];
-    lignes.add(['Code', 'Societe', 'Statut', 'Formulaire', 'Champ', 'Valeur', 'Alertes', 'Pieces jointes'].map(_csvCell).join(';'));
+    lignes.add(['Code', 'Societe', 'Statut', 'Etat conformite', 'Formulaire', 'Champ', 'Valeur', 'Alertes', 'Pieces jointes'].map(_csvCell).join(';'));
     for (final insp in inspections) {
       final soc = societes.where((e) => e['id'] == insp['societeId']);
       final forms = Map<String, dynamic>.from(insp['forms'] ?? {});
@@ -578,8 +597,8 @@ class _HomePageState extends State<HomePage> {
         for (final ch in f.champs) {
           final v = (m[ch.cle] ?? '').toString();
           if (v.trim().isEmpty) continue;
-          lignes.add([insp['code'], soc.isEmpty ? '' : soc.first['nom'], insp['statut'],
-              '${f.id} ${f.titre}', ch.label, v, alertes(insp).length, (insp['pieces'] as List).length]
+          lignes.add([insp['code'], soc.isEmpty ? '' : soc.first['nom'], insp['statut'], etatConformite(insp),
+              '${f.id} ${f.titre}', ch.label, v, alertes(insp).join(' | '), (insp['pieces'] as List).length]
               .map(_csvCell).join(';'));
         }
       }
@@ -625,23 +644,28 @@ class _HomePageState extends State<HomePage> {
 
   Widget _carteInspection(Map<String, dynamic> insp) {
     final al = alertes(insp);
+    final etat = etatConformite(insp);
     final soc = societes.where((e) => e['id'] == insp['societeId']);
     return Card(color: carte, margin: const EdgeInsets.only(bottom: 10), child: Padding(
       padding: const EdgeInsets.all(14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text(insp['code'], style: const TextStyle(fontWeight: FontWeight.bold))),
-          Chip(label: Text(al.isEmpty ? 'CONFORME' : '${al.length} ALERTES'),
-              backgroundColor: al.isEmpty ? Colors.green.shade800 : Colors.red.shade800),
+          Chip(label: Text(etat == 'ALERTES' ? '${al.length} ALERTES' : etat),
+              backgroundColor: couleurEtat(etat)),
         ]),
-        Text('${soc.isEmpty ? 'Sans societe' : soc.first['nom']} • ${insp['statut']} • Formulaires ${formsRemplis(insp)}/13 • Pieces ${(insp['pieces'] as List).length}', style: const TextStyle(color: texte2)),
+        Text('${soc.isEmpty ? 'Sans societe' : soc.first['nom']} - ${insp['statut']} - Formulaires ${formsRemplis(insp)}/13 - Pieces ${(insp['pieces'] as List).length}', style: const TextStyle(color: texte2)),
         const SizedBox(height: 6),
         ClipRRect(borderRadius: BorderRadius.circular(6),
             child: LinearProgressIndicator(value: formsRemplis(insp) / 13, minHeight: 6,
                 backgroundColor: Colors.white12, color: accent)),
+        if (etat == 'EN ATTENTE')
+          const Padding(padding: EdgeInsets.only(top: 6),
+              child: Text('Comparaison a partir du 2e formulaire rempli',
+                  style: TextStyle(color: Colors.orangeAccent, fontSize: 12))),
         if (al.isNotEmpty) ...al.take(3).map((e) => Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: Text('• $e', style: const TextStyle(color: Colors.redAccent, fontSize: 12)))),
+            child: Text('- $e', style: const TextStyle(color: Colors.redAccent, fontSize: 12)))),
         Wrap(spacing: 6, children: [
           TextButton.icon(icon: const Icon(Icons.edit), label: const Text('Ouvrir'), onPressed: () => _ouvrirInspection(insp)),
           TextButton.icon(icon: const Icon(Icons.picture_as_pdf), label: const Text('PDF'),
@@ -701,8 +725,9 @@ class _HomePageState extends State<HomePage> {
       ));
 
   Widget _dashboard() {
-    final conformes = inspections.where((i) => alertes(i).isEmpty).length;
-    final enAlerte = inspections.length - conformes;
+    final conformes = inspections.where((i) => etatConformite(i) == 'CONFORME').length;
+    final enAlerte = inspections.where((i) => etatConformite(i) == 'ALERTES').length;
+    final enAttente = inspections.where((i) => etatConformite(i) == 'EN ATTENTE').length;
     final totalAlertes = inspections.fold<int>(0, (s, i) => s + alertes(i).length);
     final totalPieces = inspections.fold<int>(0, (s, i) => s + (i['pieces'] as List).length);
     final moyenneForms = inspections.isEmpty ? 0.0
@@ -720,7 +745,7 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(width: 14),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Bonjour ${widget.user['nom']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
-            const Text('Inspecteur • Controle des exportations', style: TextStyle(color: texte2)),
+            const Text('Inspecteur - Controle des exportations', style: TextStyle(color: texte2)),
             Text('Derniere actualisation : ${maintenant()}', style: const TextStyle(color: texte2, fontSize: 12)),
           ])),
         ]),
@@ -735,7 +760,7 @@ class _HomePageState extends State<HomePage> {
         _stat('En alerte', '$enAlerte', Icons.warning, Colors.redAccent),
       ]),
       Row(children: [
-        _stat('Alertes totales', '$totalAlertes', Icons.report, Colors.orangeAccent),
+        _stat('En attente (moins de 2 formulaires)', '$enAttente', Icons.hourglass_top, Colors.orangeAccent),
         _stat('Pieces jointes', '$totalPieces', Icons.attach_file, Colors.purpleAccent),
       ]),
       const SizedBox(height: 10),
@@ -749,7 +774,7 @@ class _HomePageState extends State<HomePage> {
               child: LinearProgressIndicator(value: moyenneForms / 13, minHeight: 12,
                   backgroundColor: Colors.white12, color: accent)),
           const SizedBox(height: 6),
-          Text('${moyenneForms.toStringAsFixed(1)} formulaires remplis sur 13 en moyenne',
+          Text('${moyenneForms.toStringAsFixed(1)} formulaires remplis sur 13 en moyenne - $totalAlertes alerte(s) au total',
               style: const TextStyle(color: texte2)),
           const SizedBox(height: 14),
           const Text('Repartition conformite', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -758,15 +783,12 @@ class _HomePageState extends State<HomePage> {
             const Text('Aucune inspection pour le moment', style: TextStyle(color: texte2))
           else
             Row(children: [
-              Expanded(flex: max(conformes, 0), child: Container(height: 16,
-                  decoration: const BoxDecoration(color: Colors.green,
-                      borderRadius: BorderRadius.horizontal(left: Radius.circular(8))))),
-              Expanded(flex: max(enAlerte, 0), child: Container(height: 16,
-                  decoration: const BoxDecoration(color: Colors.red,
-                      borderRadius: BorderRadius.horizontal(right: Radius.circular(8))))),
+              if (conformes > 0) Expanded(flex: conformes, child: Container(height: 16, color: Colors.green)),
+              if (enAttente > 0) Expanded(flex: enAttente, child: Container(height: 16, color: Colors.orange)),
+              if (enAlerte > 0) Expanded(flex: enAlerte, child: Container(height: 16, color: Colors.red)),
             ]),
           const SizedBox(height: 6),
-          Text('Vert : conformes ($conformes) • Rouge : en alerte ($enAlerte)',
+          Text('Vert : conformes ($conformes) - Orange : en attente ($enAttente) - Rouge : en alerte ($enAlerte)',
               style: const TextStyle(color: texte2, fontSize: 12)),
         ])),
       const SizedBox(height: 16),
@@ -803,7 +825,7 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('Espace societes', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
-              Text('${societes.length} societe(s) • ${inspections.length} inspection(s)',
+              Text('${societes.length} societe(s) - ${inspections.length} inspection(s)',
                   style: const TextStyle(color: texte2)),
             ])),
           ])),
@@ -811,8 +833,8 @@ class _HomePageState extends State<HomePage> {
         if (societes.isEmpty) const Text('Aucune societe. Appuie sur + Societe.', style: TextStyle(color: texte2)),
         ...societes.map((s) {
           final ses = inspections.where((i) => i['societeId'] == s['id']).toList();
-          final rouges = ses.where((i) => alertes(i).isNotEmpty).length;
-          final conformes = ses.length - rouges;
+          final rouges = ses.where((i) => etatConformite(i) == 'ALERTES').length;
+          final conformes = ses.where((i) => etatConformite(i) == 'CONFORME').length;
           return Container(
             margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -869,6 +891,96 @@ class _HomePageState extends State<HomePage> {
         ]),
       ));
 
+  // ---------- Journal redesigne pro ----------
+  (IconData, Color) _styleJournal(String action) {
+    final a = norm(action);
+    if (a.contains('creation societe')) return (Icons.business, Colors.blueAccent);
+    if (a.contains('creation inspection')) return (Icons.fact_check, accent);
+    if (a.contains('modification')) return (Icons.edit, Colors.lightBlueAccent);
+    if (a.contains('suppression')) return (Icons.delete, Colors.redAccent);
+    if (a.contains('upload')) return (Icons.upload_file, Colors.purpleAccent);
+    if (a.contains('pdf')) return (Icons.picture_as_pdf, Colors.deepOrangeAccent);
+    if (a.contains('partage')) return (Icons.share, Colors.tealAccent);
+    if (a.contains('e-mail')) return (Icons.email, Colors.cyanAccent);
+    if (a.contains('export excel')) return (Icons.table_chart, Colors.greenAccent);
+    if (a.contains('export json')) return (Icons.backup, Colors.indigoAccent);
+    if (a.contains('import')) return (Icons.restore, Colors.amberAccent);
+    return (Icons.history, texte2);
+  }
+
+  Widget _pageJournal() {
+    final creations = journal.where((j) => norm(j['action']).contains('creation')).length;
+    final suppressions = journal.where((j) => norm(j['action']).contains('suppression')).length;
+    final exports = journal.where((j) => norm(j['action']).contains('export')).length;
+    return RefreshIndicator(onRefresh: _charger, child: ListView(padding: const EdgeInsets.all(14), children: [
+      Container(padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xFF1E3A5F), Color(0xFF0F172A)]),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: accent.withOpacity(0.5)),
+        ),
+        child: Row(children: [
+          Container(padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: accent.withOpacity(0.18), shape: BoxShape.circle),
+              child: const Icon(Icons.history, size: 34, color: accent)),
+          const SizedBox(width: 14),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Journal d activite', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+            Text('${journal.length} action(s) tracee(s) - ${widget.user['nom']}',
+                style: const TextStyle(color: texte2)),
+            const Text('Chaque action est datee et attribuee a ton compte',
+                style: TextStyle(color: texte2, fontSize: 12)),
+          ])),
+        ])),
+      const SizedBox(height: 12),
+      Row(children: [
+        _miniStat('${journal.length}', 'Actions', accent),
+        _miniStat('$creations', 'Creations', Colors.greenAccent),
+        _miniStat('$exports', 'Exports', Colors.blueAccent),
+        _miniStat('$suppressions', 'Suppressions', Colors.redAccent),
+      ]),
+      const SizedBox(height: 16),
+      if (journal.isEmpty)
+        const Text('Journal vide. Tes actions apparaitront ici.', style: TextStyle(color: texte2)),
+      for (int i = 0; i < journal.length; i++) ...[
+        Builder(builder: (c) {
+          final j = journal[i];
+          final (icone, couleur) = _styleJournal(j['action'].toString());
+          return IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Column(children: [
+              Container(padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(color: couleur.withOpacity(0.16), shape: BoxShape.circle,
+                      border: Border.all(color: couleur.withOpacity(0.6))),
+                  child: Icon(icone, color: couleur, size: 21)),
+              if (i < journal.length - 1)
+                Expanded(child: Container(width: 2, color: bordure)),
+            ]),
+            const SizedBox(width: 12),
+            Expanded(child: Container(
+              margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(colors: [couleur.withOpacity(0.12), carte]),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: couleur.withOpacity(0.35)),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(j['action'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                const SizedBox(height: 7),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  Chip(avatar: const Icon(Icons.schedule, size: 15), label: Text(j['date'],
+                      style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact),
+                  Chip(avatar: const Icon(Icons.person, size: 15), label: Text('${j['qui']} - Inspecteur',
+                      style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact),
+                ]),
+              ]),
+            )),
+          ]));
+        }),
+      ],
+      const SizedBox(height: 20),
+    ]));
+  }
+
   @override Widget build(BuildContext c) {
     final q = norm(recherche.text);
     final inspFiltrees = inspections.where((i) => q.isEmpty || norm(jsonEncode(i)).contains(q)).toList();
@@ -883,11 +995,7 @@ class _HomePageState extends State<HomePage> {
             child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16),
                 children: inspFiltrees.map(_carteInspection).toList()))),
       ]),
-      ListView(padding: const EdgeInsets.all(16), children: [
-        if (journal.isEmpty) const Text('Journal vide', style: TextStyle(color: texte2)),
-        ...journal.map((j) => ListTile(dense: true, title: Text(j['action']),
-            subtitle: Text('${j['date']} • ${j['qui']} • Inspecteur'))),
-      ]),
+      _pageJournal(),
       _parametres(),
     ];
     return Scaffold(
@@ -921,7 +1029,7 @@ class _HomePageState extends State<HomePage> {
     final ctl = TextEditingController();
     return ListView(padding: const EdgeInsets.all(16), children: [
       ListTile(leading: const Icon(Icons.person, color: accent),
-          title: Text(widget.user['nom']), subtitle: Text('${widget.user['email']} • Inspecteur')),
+          title: Text(widget.user['nom']), subtitle: Text('${widget.user['email']} - Inspecteur')),
       const Divider(),
       const Text('E-mails des chefs pour les rapports', style: TextStyle(fontWeight: FontWeight.bold)),
       const Text('Tu peux en connecter plusieurs, le rapport part vers tous.', style: TextStyle(color: texte2)),
@@ -966,7 +1074,7 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-// ---------- Editeur : 13 formulaires en onglets ----------
+// ---------- Editeur : 13 formulaires independants, coches et proteges ----------
 class EditeurInspection extends StatefulWidget {
   final Map<String, dynamic> insp; final List<Map<String, dynamic>> societes;
   const EditeurInspection({super.key, required this.insp, required this.societes});
@@ -975,10 +1083,12 @@ class EditeurInspection extends StatefulWidget {
 class _EditeurState extends State<EditeurInspection> {
   late Map<String, dynamic> insp;
   final ctls = <String, TextEditingController>{};
+  final deverrouilles = <String>{}; // formulaires deverrouilles volontairement
 
   @override void initState() {
     super.initState();
     insp = jsonDecode(jsonEncode(widget.insp));
+    insp['coches'] ??= [];
     final forms = Map<String, dynamic>.from(insp['forms'] ?? {});
     for (final f in formulaires) {
       for (final ch in f.champs) {
@@ -986,6 +1096,8 @@ class _EditeurState extends State<EditeurInspection> {
       }
     }
   }
+  bool _aDesData(FormDef f) => f.champs.any((ch) => ctls['${f.id}_${ch.cle}']!.text.trim().isNotEmpty);
+  bool _coche(FormDef f) => (insp['coches'] as List).contains(f.id) || _aDesData(f);
   Map<String, dynamic> _collecter() {
     final forms = <String, dynamic>{};
     for (final f in formulaires) {
@@ -1002,9 +1114,23 @@ class _EditeurState extends State<EditeurInspection> {
         firstDate: DateTime(2020), lastDate: DateTime(2035));
     if (d != null) setState(() => ctl.text = d.toString().substring(0, 10));
   }
+  Future<void> _deverrouiller(FormDef f) async {
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+          title: Text('Deverrouiller ${f.id} ?'),
+          content: Text('${f.id} - ${f.titre} est deja rempli et protege. '
+              'Deverrouiller permet de modifier ses valeurs. La confrontation sera recalculee.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Non, garder protege')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Oui, deverrouiller')),
+          ],
+        ));
+    if (ok == true) setState(() => deverrouilles.add(f.id));
+  }
 
   @override Widget build(BuildContext c) {
-    final al = alertes(_collecter());
+    final copie = _collecter();
+    final al = alertes(copie);
+    final etat = etatConformite(copie);
     return DefaultTabController(
       length: formulaires.length,
       child: Scaffold(
@@ -1016,11 +1142,14 @@ class _EditeurState extends State<EditeurInspection> {
                 onPressed: () => Navigator.pop(context, _collecter())),
           ],
           bottom: TabBar(isScrollable: true, tabs: formulaires.map((f) {
-            final rempli = f.champs.any((ch) => ctls['${f.id}_${ch.cle}']!.text.trim().isNotEmpty);
+            final coche = _coche(f);
+            final verrouille = _aDesData(f) && !deverrouilles.contains(f.id);
             return Tab(child: Row(children: [
-              Icon(rempli ? Icons.check_circle : Icons.circle_outlined, size: 15,
-                  color: rempli ? Colors.greenAccent : texte2),
+              Icon(coche ? Icons.check_circle : Icons.circle_outlined, size: 15,
+                  color: coche ? Colors.greenAccent : texte2),
               const SizedBox(width: 4), Text(f.id),
+              if (verrouille) const Padding(padding: EdgeInsets.only(left: 3),
+                  child: Icon(Icons.lock, size: 12, color: accent)),
             ]));
           }).toList()),
         ),
@@ -1034,6 +1163,7 @@ class _EditeurState extends State<EditeurInspection> {
                 insp['societeId'] = v;
                 final s = widget.societes.firstWhere((e) => e['id'] == v);
                 for (final f in formulaires) {
+                  if (!deverrouilles.contains(f.id) && _aDesData(f)) continue; // protege
                   if (ctls['${f.id}_societe']!.text.isEmpty) ctls['${f.id}_societe']!.text = s['nom'];
                   if (ctls['${f.id}_rccm']!.text.isEmpty) ctls['${f.id}_rccm']!.text = s['rccm'] ?? '';
                 }
@@ -1049,40 +1179,94 @@ class _EditeurState extends State<EditeurInspection> {
           ])),
           Container(
             margin: const EdgeInsets.all(16), padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: al.isEmpty ? Colors.green.shade900 : Colors.red.shade900,
+            decoration: BoxDecoration(color: couleurEtat(etat).withOpacity(0.85),
                 borderRadius: BorderRadius.circular(12)),
             child: Row(children: [
-              Icon(al.isEmpty ? Icons.verified : Icons.warning, color: Colors.white),
+              Icon(etat == 'CONFORME' ? Icons.verified : etat == 'ALERTES' ? Icons.warning : Icons.hourglass_top,
+                  color: Colors.white),
               const SizedBox(width: 8),
               Expanded(child: Text(
-                al.isEmpty ? 'Aucune incoherence pour le moment. Formulaires remplis : ${formsRemplis(insp)}/13'
-                           : '${al.length} incoherence(s) : ${al.first}',
+                etat == 'EN ATTENTE'
+                    ? 'EN ATTENTE : ${formsRemplis(copie)}/13 formulaire(s) rempli(s). La comparaison commence au 2e formulaire.'
+                    : etat == 'CONFORME'
+                        ? 'CONFORME : les ${formsRemplis(copie)} formulaires remplis sont d accord entre eux.'
+                        : '${al.length} valeur(s) contraire(s) : ${al.first}',
                 style: const TextStyle(color: Colors.white, fontSize: 13))),
             ]),
           ),
-          Expanded(child: TabBarView(children: formulaires.map((f) => ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                children: [
-                  Text('${f.id} — ${f.titre}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                  const Text('Tu peux laisser vide et revenir plus tard. Enregistre quand tu veux.',
-                      style: TextStyle(color: texte2)),
-                  const SizedBox(height: 14),
-                  ...f.champs.map((ch) {
-                    final ctl = ctls['${f.id}_${ch.cle}']!;
-                    if (ch.type == 'd') {
-                      return Padding(padding: const EdgeInsets.only(bottom: 12), child: TextField(
-                        controller: ctl, readOnly: true, onTap: () => _choisirDate(ctl),
-                        decoration: InputDecoration(labelText: ch.label, suffixIcon: const Icon(Icons.calendar_month)),
-                      ));
-                    }
-                    return champTexte(ctl, ch.label,
-                        clavier: ch.type == 'n' ? const TextInputType.numberWithOptions(decimal: true) : null);
+          if (al.length > 1)
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 12), padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: Colors.red.shade900.withOpacity(0.55),
+                  borderRadius: BorderRadius.circular(12)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+                  children: al.skip(1).map((e) => Text('- $e',
+                      style: const TextStyle(color: Colors.white, fontSize: 12))).toList()),
+            ),
+          Expanded(child: TabBarView(children: formulaires.map((f) {
+            final verrouille = _aDesData(f) && !deverrouilles.contains(f.id);
+            return ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              children: [
+                Row(children: [
+                  Expanded(child: Text('${f.id} - ${f.titre}',
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
+                  if (verrouille) const Chip(avatar: Icon(Icons.lock, size: 15, color: accent),
+                      label: Text('Protege', style: TextStyle(fontSize: 11))),
+                ]),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  activeColor: Colors.green,
+                  title: const Text('Formulaire rempli'),
+                  subtitle: Text(_aDesData(f)
+                      ? 'Coche automatiquement : ce formulaire contient des donnees'
+                      : 'Coche quand ce formulaire est termine, ou remplis-le ci-dessous'),
+                  value: _coche(f),
+                  onChanged: verrouille ? null : (v) => setState(() {
+                    final coches = insp['coches'] as List;
+                    if (v == true) { if (!coches.contains(f.id)) coches.add(f.id); }
+                    else { coches.remove(f.id); }
                   }),
-                  FilledButton.icon(icon: const Icon(Icons.save), label: const Text('Enregistrer ce formulaire'),
-                      onPressed: () => Navigator.pop(context, _collecter())),
-                  const SizedBox(height: 30),
-                ],
-              )).toList())),
+                ),
+                if (verrouille) ...[
+                  Container(padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: accent.withOpacity(0.13),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: accent.withOpacity(0.5))),
+                    child: const Row(children: [
+                      Icon(Icons.lock, color: accent), SizedBox(width: 8),
+                      Expanded(child: Text('Formulaire deja rempli et protege contre les modifications accidentelles.')),
+                    ])),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(icon: const Icon(Icons.lock_open),
+                      label: const Text('Deverrouiller pour modifier'),
+                      onPressed: () => _deverrouiller(f)),
+                  const SizedBox(height: 14),
+                ] else
+                  const Padding(padding: EdgeInsets.only(bottom: 14),
+                      child: Text('Formulaire independant : tu peux le laisser vide et revenir plus tard.',
+                          style: TextStyle(color: texte2))),
+                ...f.champs.map((ch) {
+                  final ctl = ctls['${f.id}_${ch.cle}']!;
+                  if (ch.type == 'd') {
+                    return Padding(padding: const EdgeInsets.only(bottom: 12), child: TextField(
+                      controller: ctl, readOnly: true, enabled: !verrouille,
+                      onTap: verrouille ? null : () => _choisirDate(ctl),
+                      decoration: InputDecoration(labelText: ch.label,
+                          suffixIcon: Icon(verrouille ? Icons.lock : Icons.calendar_month, size: 18)),
+                    ));
+                  }
+                  return champTexte(ctl, ch.label, actif: !verrouille,
+                      clavier: ch.type == 'n' ? const TextInputType.numberWithOptions(decimal: true) : null);
+                }),
+                FilledButton.icon(icon: const Icon(Icons.save),
+                    label: Text(verrouille ? 'Enregistrer et garder protege' : 'Enregistrer ce formulaire'),
+                    onPressed: () => Navigator.pop(context, _collecter())),
+                const SizedBox(height: 30),
+              ],
+            );
+          }).toList())),
         ]),
       ),
     );
