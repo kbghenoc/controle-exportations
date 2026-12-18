@@ -70,7 +70,7 @@ class _SplashState extends State<SplashCinematique> with SingleTickerProviderSta
       )),
       child: AnimatedBuilder(animation: ctl, builder: (c, _) {
         final t = ctl.value;
-        final camionX = -140 + (largeur + 280) * Curves.easeInOut.transform(min(t * 1.15, 1));
+        final camionX = -110 + (largeur + 220) * Curves.easeInOut.transform(min(t * 1.15, 1));
         final titreOpacite = ((t - 0.25) / 0.4).clamp(0.0, 1.0);
         return Stack(children: [
           for (int i = 0; i < 26; i++)
@@ -84,25 +84,25 @@ class _SplashState extends State<SplashCinematique> with SingleTickerProviderSta
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: List.generate(9, (_) => Container(width: 34, height: 5, color: Colors.white24)),
           )),
-          Positioned(left: camionX, bottom: 196, child: Icon(Icons.local_shipping, size: 110, color: accent,
-              shadows: [Shadow(color: accent.withOpacity(0.8), blurRadius: 34)])),
+          Positioned(left: camionX, bottom: 196, child: Icon(Icons.local_shipping, size: 82, color: accent,
+              shadows: [Shadow(color: accent.withOpacity(0.8), blurRadius: 28)])),
           Center(child: Opacity(opacity: titreOpacite, child: Transform.translate(
-            offset: Offset(0, 26 * (1 - titreOpacite)),
+            offset: Offset(0, 20 * (1 - titreOpacite)),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Text('CONTROLE', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w900, letterSpacing: 6)),
-              const Text('EXPORTATIONS', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w900, letterSpacing: 6, color: accent)),
-              const SizedBox(height: 10),
+              const Text('CONTROLE', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, letterSpacing: 4)),
+              const Text('EXPORTATIONS', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, letterSpacing: 4, color: accent)),
+              const SizedBox(height: 8),
               const Text('13 formulaires - Confrontation automatique - Rapport pro',
-                  style: TextStyle(color: texte2, letterSpacing: 1)),
+                  style: TextStyle(color: texte2, fontSize: 12, letterSpacing: 0.5)),
             ]),
           ))),
           Positioned(left: 44, right: 44, bottom: 74, child: Column(children: [
             ClipRRect(borderRadius: BorderRadius.circular(8),
-                child: LinearProgressIndicator(value: t, minHeight: 7,
+                child: LinearProgressIndicator(value: t, minHeight: 6,
                     backgroundColor: Colors.white12, color: accent)),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Text(t < 0.4 ? 'Chargement des formulaires...' : t < 0.75 ? 'Verification des incoherences...' : 'Preparation du tableau de bord...',
-                style: const TextStyle(color: texte2)),
+                style: const TextStyle(color: texte2, fontSize: 12)),
           ])),
         ]);
       }),
@@ -153,9 +153,23 @@ const formulaires = <FormDef>[
   FormDef('F13', 'Rapport final', [...communs, Champ('masse', 'Masse finale kg', 'n'), Champ('valeur', 'Valeur finale USD', 'n'), Champ('scelle', 'Numero scelle'), Champ('conclusion', 'Conclusion'), Champ('dateDoc', 'Date rapport', 'd')]),
 ];
 
+// ---------- Pieces jointes par formulaire (optionnelles) ----------
+List<Map<String, dynamic>> piecesToutes(Map<String, dynamic> insp) {
+  final res = <Map<String, dynamic>>[];
+  final parForm = Map<String, dynamic>.from(insp['piecesParForm'] ?? {});
+  for (final f in formulaires) {
+    for (final p in ((parForm[f.id] ?? []) as List)) {
+      res.add({'formulaire': f.id, 'nom': p['nom'], 'chemin': p['chemin']});
+    }
+  }
+  for (final p in ((insp['pieces'] ?? []) as List)) {
+    res.add({'formulaire': 'General', 'nom': p['nom'], 'chemin': p['chemin']});
+  }
+  return res;
+}
+int totalPieces(Map<String, dynamic> insp) => piecesToutes(insp).length;
+
 // ---------- Confrontation progressive entre formulaires ----------
-// La comparaison n'existe qu'a partir de 2 formulaires remplis.
-// Chaque alerte mentionne les formulaires ET les valeurs contraires.
 int formsRemplis(Map<String, dynamic> insp) {
   final forms = Map<String, dynamic>.from(insp['forms'] ?? {});
   return formulaires.where((f) {
@@ -164,7 +178,7 @@ int formsRemplis(Map<String, dynamic> insp) {
   }).length;
 }
 List<String> alertes(Map<String, dynamic> insp) {
-  if (formsRemplis(insp) < 2) return []; // pas encore de comparaison possible
+  if (formsRemplis(insp) < 2) return [];
   final forms = Map<String, dynamic>.from(insp['forms'] ?? {});
   final a = <String>[];
   String val(String f, String cle) => ((forms[f] as Map?)?[cle] ?? '').toString().trim();
@@ -216,8 +230,6 @@ List<String> alertes(Map<String, dynamic> insp) {
   }
   return a;
 }
-// Etat de conformite : EN ATTENTE avant 2 formulaires, CONFORME seulement
-// apres comparaison reelle sans contradiction, sinon ALERTES.
 String etatConformite(Map<String, dynamic> insp) {
   if (formsRemplis(insp) < 2) return 'EN ATTENTE';
   return alertes(insp).isEmpty ? 'CONFORME' : 'ALERTES';
@@ -314,8 +326,8 @@ class _LoginPageState extends State<LoginPage> {
           padding: const EdgeInsets.all(24),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const SizedBox(height: 30),
-            const Icon(Icons.local_shipping, size: 72, color: accent),
-            const Text('Controle Exportations', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+            const Icon(Icons.local_shipping, size: 64, color: accent),
+            const Text('Controle Exportations', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
             const Text('Role : Inspecteur', textAlign: TextAlign.center, style: TextStyle(color: texte2)),
             const SizedBox(height: 28),
             if (mode == 1) champTexte(nom, 'Nom complet'),
@@ -447,16 +459,17 @@ class _HomePageState extends State<HomePage> {
         'id': DateTime.now().millisecondsSinceEpoch.toString(),
         'code': 'INSP-${DateTime.now().toString().replaceAll(RegExp(r'[^0-9]'), '').substring(0, 14)}',
         'societeId': soc?['id'] ?? (societes.isNotEmpty ? societes.first['id'] : ''),
-        'statut': 'En cours', 'forms': {}, 'coches': [], 'pieces': [], 'creeLe': maintenant(),
+        'statut': 'En cours', 'forms': {}, 'coches': [], 'pieces': [], 'piecesParForm': {},
+        'creeLe': maintenant(),
       };
 
-  // ---------- PDF pro avec tableaux, sans caracteres carres ----------
+  // ---------- PDF pro avec tableaux ----------
   Future<File> _pdf(Map<String, dynamic> insp) async {
     final soc = societes.where((e) => e['id'] == insp['societeId']);
     final al = alertes(insp);
     final etat = etatConformite(insp);
     final forms = Map<String, dynamic>.from(insp['forms'] ?? {});
-    final pieces = (insp['pieces'] as List?) ?? [];
+    final pieces = piecesToutes(insp);
     const bleu = PdfColor.fromInt(0xFF0F172A);
     const orange = PdfColor.fromInt(0xFFF59E0B);
     const gris = PdfColor.fromInt(0xFFE2E8F0);
@@ -539,7 +552,7 @@ class _HomePageState extends State<HomePage> {
         if (pieces.isEmpty)
           tableau([['Pieces', 'Aucune piece jointe']])
         else
-          tableau([for (int i = 0; i < pieces.length; i++) ['Piece ${i + 1}', '${pieces[i]['nom']}']]),
+          tableau([for (final p in pieces) ['${p['formulaire']}', '${p['nom']}']]),
         for (final f in formulaires) ...[
           pw.SizedBox(height: 16),
           pw.Container(
@@ -550,12 +563,14 @@ class _HomePageState extends State<HomePage> {
           ),
           pw.SizedBox(height: 6),
           if (forms[f.id] == null || (forms[f.id] as Map).values.every((e) => e.toString().trim().isEmpty))
-            tableau([['Etat', 'Formulaire non rempli']])
+            tableau([['Etat', 'Formulaire non rempli'],
+                ['Pieces jointes', '${pieces.where((p) => p['formulaire'] == f.id).length}']])
           else
             tableau([
               for (final ch in f.champs)
                 if (((forms[f.id] as Map)[ch.cle] ?? '').toString().trim().isNotEmpty)
                   [ch.label, '${(forms[f.id] as Map)[ch.cle]}'],
+              ['Pieces jointes', '${pieces.where((p) => p['formulaire'] == f.id).length}'],
             ]),
         ],
         pw.SizedBox(height: 20),
@@ -575,7 +590,7 @@ class _HomePageState extends State<HomePage> {
     if (emailsChef.isEmpty) return message(context, 'Ajoute d abord un e-mail de chef dans Parametres');
     final al = alertes(insp);
     final etat = etatConformite(insp);
-    final corps = 'Rapport ${insp['code']}\nEtat : $etat\nFormulaires : ${formsRemplis(insp)}/13\nPieces jointes : ${(insp['pieces'] as List).length}\n'
+    final corps = 'Rapport ${insp['code']}\nEtat : $etat\nFormulaires : ${formsRemplis(insp)}/13\nPieces jointes : ${totalPieces(insp)}\n'
         '${etat == 'EN ATTENTE' ? 'Comparaison a partir du 2e formulaire.' : al.isEmpty ? 'Aucune valeur contraire.' : 'Valeurs contraires :\n${al.map((e) => '- $e').join('\n')}'}'
         '\n\nLe PDF est a joindre depuis le bouton Partager.';
     final uri = Uri.parse('mailto:${emailsChef.join(',')}?subject=${Uri.encodeComponent('Rapport ${insp['code']} - $etat')}&body=${Uri.encodeComponent(corps)}');
@@ -598,7 +613,7 @@ class _HomePageState extends State<HomePage> {
           final v = (m[ch.cle] ?? '').toString();
           if (v.trim().isEmpty) continue;
           lignes.add([insp['code'], soc.isEmpty ? '' : soc.first['nom'], insp['statut'], etatConformite(insp),
-              '${f.id} ${f.titre}', ch.label, v, alertes(insp).join(' | '), (insp['pieces'] as List).length]
+              '${f.id} ${f.titre}', ch.label, v, alertes(insp).join(' | '), totalPieces(insp)]
               .map(_csvCell).join(';'));
         }
       }
@@ -654,7 +669,7 @@ class _HomePageState extends State<HomePage> {
           Chip(label: Text(etat == 'ALERTES' ? '${al.length} ALERTES' : etat),
               backgroundColor: couleurEtat(etat)),
         ]),
-        Text('${soc.isEmpty ? 'Sans societe' : soc.first['nom']} - ${insp['statut']} - Formulaires ${formsRemplis(insp)}/13 - Pieces ${(insp['pieces'] as List).length}', style: const TextStyle(color: texte2)),
+        Text('${soc.isEmpty ? 'Sans societe' : soc.first['nom']} - ${insp['statut']} - Formulaires ${formsRemplis(insp)}/13 - Pieces ${totalPieces(insp)}', style: const TextStyle(color: texte2)),
         const SizedBox(height: 6),
         ClipRRect(borderRadius: BorderRadius.circular(6),
             child: LinearProgressIndicator(value: formsRemplis(insp) / 13, minHeight: 6,
@@ -673,8 +688,6 @@ class _HomePageState extends State<HomePage> {
           TextButton.icon(icon: const Icon(Icons.share), label: const Text('Partager'),
               onPressed: () async { final f = await _pdf(insp); await Share.shareXFiles([XFile(f.path)], text: 'Rapport ${insp['code']}'); await _log('Partage ${insp['code']}'); }),
           TextButton.icon(icon: const Icon(Icons.email), label: const Text('E-mail chef'), onPressed: () => _envoyerEmailChef(insp)),
-          TextButton.icon(icon: const Icon(Icons.attach_file), label: Text('Pieces ${(insp['pieces'] as List).length}'),
-              onPressed: () => _pieces(insp)),
           IconButton(icon: const Icon(Icons.delete, color: Colors.redAccent), onPressed: () async {
             if (await _confirmer('Supprimer ${insp['code']} ?')) {
               inspections.remove(insp); await _log('Suppression ${insp['code']}'); _sauver();
@@ -683,29 +696,6 @@ class _HomePageState extends State<HomePage> {
         ]),
       ]),
     ));
-  }
-
-  Future<void> _pieces(Map<String, dynamic> insp) async {
-    await showModalBottomSheet(context: context, builder: (c) => StatefulBuilder(builder: (c, setS) => Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            FilledButton.icon(icon: const Icon(Icons.upload_file), label: const Text('Ajouter photo ou PDF'),
-                onPressed: () async {
-                  final r = await FilePicker.platform.pickFiles();
-                  if (r == null || r.files.single.path == null) return;
-                  final dir = await getApplicationDocumentsDirectory();
-                  final nomF = '${DateTime.now().millisecondsSinceEpoch}_${r.files.single.name}';
-                  await File(r.files.single.path!).copy('${dir.path}/$nomF');
-                  (insp['pieces'] as List).add({'nom': r.files.single.name, 'chemin': '${dir.path}/$nomF'});
-                  await _log('Upload ${r.files.single.name} sur ${insp['code']}');
-                  _sauver(); setS(() {});
-                }),
-            ...(insp['pieces'] as List).map((p) => ListTile(
-                  title: Text(p['nom']), trailing: const Icon(Icons.open_in_new),
-                  onTap: () => OpenFilex.open(p['chemin']),
-                )),
-          ]),
-        )));
   }
 
   // ---------- Dashboard pro ----------
@@ -729,7 +719,7 @@ class _HomePageState extends State<HomePage> {
     final enAlerte = inspections.where((i) => etatConformite(i) == 'ALERTES').length;
     final enAttente = inspections.where((i) => etatConformite(i) == 'EN ATTENTE').length;
     final totalAlertes = inspections.fold<int>(0, (s, i) => s + alertes(i).length);
-    final totalPieces = inspections.fold<int>(0, (s, i) => s + (i['pieces'] as List).length);
+    final nbPieces = inspections.fold<int>(0, (s, i) => s + totalPieces(i));
     final moyenneForms = inspections.isEmpty ? 0.0
         : inspections.fold<int>(0, (s, i) => s + formsRemplis(i)) / inspections.length;
     return RefreshIndicator(onRefresh: _charger, child: ListView(padding: const EdgeInsets.all(14), children: [
@@ -741,10 +731,10 @@ class _HomePageState extends State<HomePage> {
           border: Border.all(color: accent.withOpacity(0.5)),
         ),
         child: Row(children: [
-          const Icon(Icons.local_shipping, size: 52, color: accent),
+          const Icon(Icons.local_shipping, size: 48, color: accent),
           const SizedBox(width: 14),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Bonjour ${widget.user['nom']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+            Text('Bonjour ${widget.user['nom']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
             const Text('Inspecteur - Controle des exportations', style: TextStyle(color: texte2)),
             Text('Derniere actualisation : ${maintenant()}', style: const TextStyle(color: texte2, fontSize: 12)),
           ])),
@@ -761,7 +751,7 @@ class _HomePageState extends State<HomePage> {
       ]),
       Row(children: [
         _stat('En attente (moins de 2 formulaires)', '$enAttente', Icons.hourglass_top, Colors.orangeAccent),
-        _stat('Pieces jointes', '$totalPieces', Icons.attach_file, Colors.purpleAccent),
+        _stat('Pieces jointes', '$nbPieces', Icons.attach_file, Colors.purpleAccent),
       ]),
       const SizedBox(height: 10),
       Container(padding: const EdgeInsets.all(16),
@@ -821,10 +811,10 @@ class _HomePageState extends State<HomePage> {
             border: Border.all(color: accent.withOpacity(0.45)),
           ),
           child: Row(children: [
-            const Icon(Icons.business, size: 44, color: accent),
+            const Icon(Icons.business, size: 42, color: accent),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Espace societes', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+              const Text('Espace societes', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
               Text('${societes.length} societe(s) - ${inspections.length} inspection(s)',
                   style: const TextStyle(color: texte2)),
             ])),
@@ -922,10 +912,10 @@ class _HomePageState extends State<HomePage> {
         child: Row(children: [
           Container(padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(color: accent.withOpacity(0.18), shape: BoxShape.circle),
-              child: const Icon(Icons.history, size: 34, color: accent)),
+              child: const Icon(Icons.history, size: 32, color: accent)),
           const SizedBox(width: 14),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Journal d activite', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+            const Text('Journal d activite', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
             Text('${journal.length} action(s) tracee(s) - ${widget.user['nom']}',
                 style: const TextStyle(color: texte2)),
             const Text('Chaque action est datee et attribuee a ton compte',
@@ -1074,7 +1064,8 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-// ---------- Editeur : 13 formulaires independants, coches et proteges ----------
+// ---------- Editeur : 13 formulaires independants, coches, proteges,
+// pieces jointes a l'interieur de chaque formulaire ----------
 class EditeurInspection extends StatefulWidget {
   final Map<String, dynamic> insp; final List<Map<String, dynamic>> societes;
   const EditeurInspection({super.key, required this.insp, required this.societes});
@@ -1083,12 +1074,13 @@ class EditeurInspection extends StatefulWidget {
 class _EditeurState extends State<EditeurInspection> {
   late Map<String, dynamic> insp;
   final ctls = <String, TextEditingController>{};
-  final deverrouilles = <String>{}; // formulaires deverrouilles volontairement
+  final deverrouilles = <String>{};
 
   @override void initState() {
     super.initState();
     insp = jsonDecode(jsonEncode(widget.insp));
     insp['coches'] ??= [];
+    insp['piecesParForm'] ??= {};
     final forms = Map<String, dynamic>.from(insp['forms'] ?? {});
     for (final f in formulaires) {
       for (final ch in f.champs) {
@@ -1098,6 +1090,11 @@ class _EditeurState extends State<EditeurInspection> {
   }
   bool _aDesData(FormDef f) => f.champs.any((ch) => ctls['${f.id}_${ch.cle}']!.text.trim().isNotEmpty);
   bool _coche(FormDef f) => (insp['coches'] as List).contains(f.id) || _aDesData(f);
+  List _piecesForm(FormDef f) {
+    final parForm = insp['piecesParForm'] as Map<String, dynamic>;
+    parForm[f.id] ??= [];
+    return parForm[f.id] as List;
+  }
   Map<String, dynamic> _collecter() {
     final forms = <String, dynamic>{};
     for (final f in formulaires) {
@@ -1125,6 +1122,15 @@ class _EditeurState extends State<EditeurInspection> {
           ],
         ));
     if (ok == true) setState(() => deverrouilles.add(f.id));
+  }
+  Future<void> _ajouterPiece(FormDef f) async {
+    final r = await FilePicker.platform.pickFiles();
+    if (r == null || r.files.single.path == null) return;
+    final dir = await getApplicationDocumentsDirectory();
+    final nomF = '${DateTime.now().millisecondsSinceEpoch}_${r.files.single.name}';
+    await File(r.files.single.path!).copy('${dir.path}/$nomF');
+    setState(() => _piecesForm(f).add({'nom': r.files.single.name, 'chemin': '${dir.path}/$nomF'}));
+    message(context, 'Piece ajoutee a ${f.id}. Pense a enregistrer.');
   }
 
   @override Widget build(BuildContext c) {
@@ -1154,20 +1160,14 @@ class _EditeurState extends State<EditeurInspection> {
           }).toList()),
         ),
         body: Column(children: [
+          // Societe et statut : rattachement seulement.
+          // Ils ne remplissent RIEN dans les formulaires.
           Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 0), child: Row(children: [
             Expanded(child: DropdownButtonFormField<String>(
               value: widget.societes.any((s) => s['id'] == insp['societeId']) ? insp['societeId'] : null,
-              decoration: const InputDecoration(labelText: 'Societe'),
+              decoration: const InputDecoration(labelText: 'Societe de l inspection'),
               items: widget.societes.map((s) => DropdownMenuItem(value: s['id'].toString(), child: Text(s['nom']))).toList(),
-              onChanged: (v) => setState(() {
-                insp['societeId'] = v;
-                final s = widget.societes.firstWhere((e) => e['id'] == v);
-                for (final f in formulaires) {
-                  if (!deverrouilles.contains(f.id) && _aDesData(f)) continue; // protege
-                  if (ctls['${f.id}_societe']!.text.isEmpty) ctls['${f.id}_societe']!.text = s['nom'];
-                  if (ctls['${f.id}_rccm']!.text.isEmpty) ctls['${f.id}_rccm']!.text = s['rccm'] ?? '';
-                }
-              }),
+              onChanged: (v) => setState(() => insp['societeId'] = v),
             )),
             const SizedBox(width: 10),
             Expanded(child: DropdownButtonFormField<String>(
@@ -1205,6 +1205,7 @@ class _EditeurState extends State<EditeurInspection> {
             ),
           Expanded(child: TabBarView(children: formulaires.map((f) {
             final verrouille = _aDesData(f) && !deverrouilles.contains(f.id);
+            final pieces = _piecesForm(f);
             return ListView(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
@@ -1245,7 +1246,7 @@ class _EditeurState extends State<EditeurInspection> {
                   const SizedBox(height: 14),
                 ] else
                   const Padding(padding: EdgeInsets.only(bottom: 14),
-                      child: Text('Formulaire independant : tu peux le laisser vide et revenir plus tard.',
+                      child: Text('Formulaire independant : ecris toi-meme la societe, le RCCM et le lot tels qu ils sont sur ce document.',
                           style: TextStyle(color: texte2))),
                 ...f.champs.map((ch) {
                   final ctl = ctls['${f.id}_${ch.cle}']!;
@@ -1260,6 +1261,35 @@ class _EditeurState extends State<EditeurInspection> {
                   return champTexte(ctl, ch.label, actif: !verrouille,
                       clavier: ch.type == 'n' ? const TextInputType.numberWithOptions(decimal: true) : null);
                 }),
+                const Divider(height: 28),
+                Row(children: [
+                  const Icon(Icons.attach_file, color: accent),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('Pieces jointes de ${f.id} (optionnel)',
+                      style: const TextStyle(fontWeight: FontWeight.bold))),
+                  Chip(label: Text('${pieces.length}', style: const TextStyle(fontSize: 11))),
+                ]),
+                const Text('Photo ou PDF de ce document. Pas obligatoire pour enregistrer.',
+                    style: TextStyle(color: texte2, fontSize: 12)),
+                const SizedBox(height: 10),
+                if (pieces.isEmpty)
+                  const Padding(padding: EdgeInsets.only(bottom: 10),
+                      child: Text('Aucune piece jointe pour ce formulaire.',
+                          style: TextStyle(color: texte2))),
+                ...pieces.map((p) => Card(color: carte, child: ListTile(
+                      leading: const Icon(Icons.insert_drive_file, color: accent),
+                      title: Text(p['nom'], style: const TextStyle(fontSize: 13)),
+                      trailing: Wrap(children: [
+                        IconButton(icon: const Icon(Icons.open_in_new),
+                            onPressed: () => OpenFilex.open(p['chemin'])),
+                        IconButton(icon: const Icon(Icons.delete, color: Colors.redAccent),
+                            onPressed: verrouille ? null : () => setState(() => pieces.remove(p))),
+                      ]),
+                    ))),
+                OutlinedButton.icon(icon: const Icon(Icons.upload_file),
+                    label: Text('Ajouter une piece a ${f.id}'),
+                    onPressed: verrouille ? null : () => _ajouterPiece(f)),
+                const SizedBox(height: 16),
                 FilledButton.icon(icon: const Icon(Icons.save),
                     label: Text(verrouille ? 'Enregistrer et garder protege' : 'Enregistrer ce formulaire'),
                     onPressed: () => Navigator.pop(context, _collecter())),
