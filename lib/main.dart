@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
@@ -34,8 +35,86 @@ class App extends StatelessWidget {
             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: bordure)),
           ),
         ),
-        home: const Demarrage(),
+        home: const Racine(),
       );
+}
+
+// ---------- Animation cinematique de demarrage ----------
+class Racine extends StatefulWidget { const Racine({super.key}); @override State<Racine> createState() => _RacineState(); }
+class _RacineState extends State<Racine> {
+  bool intro = true;
+  @override Widget build(BuildContext c) => intro
+      ? SplashCinematique(onFin: () => setState(() => intro = false))
+      : const Demarrage();
+}
+
+class SplashCinematique extends StatefulWidget {
+  final VoidCallback onFin;
+  const SplashCinematique({super.key, required this.onFin});
+  @override State<SplashCinematique> createState() => _SplashState();
+}
+class _SplashState extends State<SplashCinematique> with SingleTickerProviderStateMixin {
+  late final AnimationController ctl;
+  @override void initState() {
+    super.initState();
+    ctl = AnimationController(vsync: this, duration: const Duration(milliseconds: 3200))..forward();
+    ctl.addStatusListener((s) { if (s == AnimationStatus.completed) widget.onFin(); });
+  }
+  @override void dispose() { ctl.dispose(); super.dispose(); }
+  @override Widget build(BuildContext c) {
+    final largeur = MediaQuery.of(c).size.width;
+    return Scaffold(body: Container(
+      decoration: const BoxDecoration(gradient: LinearGradient(
+        begin: Alignment.topCenter, end: Alignment.bottomCenter,
+        colors: [Color(0xFF020617), Color(0xFF0F172A), Color(0xFF1E3A5F)],
+      )),
+      child: AnimatedBuilder(animation: ctl, builder: (c, _) {
+        final t = ctl.value;
+        final camionX = -140 + (largeur + 280) * Curves.easeInOut.transform(min(t * 1.15, 1));
+        final titreOpacite = ((t - 0.25) / 0.4).clamp(0.0, 1.0);
+        return Stack(children: [
+          // Etoiles / points lumineux
+          for (int i = 0; i < 26; i++)
+            Positioned(
+              left: (i * 53) % largeur, top: 40.0 + (i * 37) % 320,
+              child: Opacity(opacity: 0.25 + 0.55 * ((t * 3 + i / 26) % 1),
+                  child: const Icon(Icons.circle, size: 3, color: Colors.white)),
+            ),
+          // Route
+          Positioned(left: 0, right: 0, bottom: 190, child: Container(height: 4, color: accent.withOpacity(0.7))),
+          Positioned(left: 0, right: 0, bottom: 150, child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: List.generate(9, (_) => Container(width: 34, height: 5, color: Colors.white24)),
+          )),
+          // Camion
+          Positioned(left: camionX, bottom: 196, child: Column(children: [
+            Icon(Icons.local_shipping, size: 110, color: accent,
+                shadows: [Shadow(color: accent.withOpacity(0.8), blurRadius: 34)]),
+          ])),
+          // Titre
+          Center(child: Opacity(opacity: titreOpacite, child: Transform.translate(
+            offset: Offset(0, 26 * (1 - titreOpacite)),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('CONTROLE', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w900, letterSpacing: 6)),
+              const Text('EXPORTATIONS', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w900, letterSpacing: 6, color: accent)),
+              const SizedBox(height: 10),
+              const Text('13 formulaires • Confrontation automatique • Rapport pro',
+                  style: TextStyle(color: texte2, letterSpacing: 1)),
+            ]),
+          ))),
+          // Progression
+          Positioned(left: 44, right: 44, bottom: 74, child: Column(children: [
+            ClipRRect(borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(value: t, minHeight: 7,
+                    backgroundColor: Colors.white12, color: accent)),
+            const SizedBox(height: 12),
+            Text(t < 0.4 ? 'Chargement des formulaires...' : t < 0.75 ? 'Verification des incoherences...' : 'Preparation du tableau de bord...',
+                style: const TextStyle(color: texte2)),
+          ])),
+        ]);
+      }),
+    ));
+  }
 }
 
 // ---------- Stockage ----------
@@ -86,7 +165,6 @@ List<String> alertes(Map<String, dynamic> insp) {
   final forms = Map<String, dynamic>.from(insp['forms'] ?? {});
   final a = <String>[];
   String val(String f, String cle) => ((forms[f] as Map?)?[cle] ?? '').toString().trim();
-
   for (final cle in ['societe', 'rccm', 'lot', 'licence', 'scelle', 'camion', 'acheteur']) {
     final vus = <String, List<String>>{};
     for (final f in formulaires) {
@@ -280,28 +358,56 @@ class _HomePageState extends State<HomePage> {
     setState(() {});
   }
 
+  Widget _avatarSociete(Map<String, dynamic> s, double rayon) {
+    final logo = (s['logo'] ?? '').toString();
+    if (logo.isNotEmpty && File(logo).existsSync()) {
+      return CircleAvatar(radius: rayon, backgroundImage: FileImage(File(logo)));
+    }
+    return CircleAvatar(radius: rayon,
+        backgroundColor: accent,
+        child: Text(s['nom'].toString().substring(0, 1).toUpperCase(),
+            style: TextStyle(color: Colors.black, fontWeight: FontWeight.w900, fontSize: rayon * 0.9)));
+  }
+
   Future<void> _formSociete([Map<String, dynamic>? s]) async {
     final nom = TextEditingController(text: s?['nom'] ?? '');
     final rccm = TextEditingController(text: s?['rccm'] ?? '');
     final adresse = TextEditingController(text: s?['adresse'] ?? '');
     final contact = TextEditingController(text: s?['contact'] ?? '');
-    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
-          title: Text(s == null ? 'Nouvelle societe' : 'Modifier societe'),
-          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            champTexte(nom, 'Nom societe'), champTexte(rccm, 'RCCM'),
-            champTexte(adresse, 'Adresse'), champTexte(contact, 'Contact'),
-          ])),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Enregistrer')),
-          ],
+    String logo = (s?['logo'] ?? '').toString();
+    final ok = await showDialog<bool>(context: context, builder: (c) => StatefulBuilder(
+          builder: (c, setS) => AlertDialog(
+            title: Text(s == null ? 'Nouvelle societe' : 'Modifier societe'),
+            content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              _avatarSociete({'nom': nom.text.isEmpty ? 'S' : nom.text, 'logo': logo}, 36),
+              TextButton.icon(
+                icon: const Icon(Icons.image), label: Text(logo.isEmpty ? 'Ajouter un logo' : 'Changer le logo'),
+                onPressed: () async {
+                  final r = await FilePicker.platform.pickFiles(type: FileType.image);
+                  if (r == null || r.files.single.path == null) return;
+                  final dir = await getApplicationDocumentsDirectory();
+                  final chemin = '${dir.path}/logo_${DateTime.now().millisecondsSinceEpoch}_${r.files.single.name}';
+                  await File(r.files.single.path!).copy(chemin);
+                  setS(() => logo = chemin);
+                },
+              ),
+              if (logo.isNotEmpty)
+                TextButton(onPressed: () => setS(() => logo = ''), child: const Text('Retirer le logo (garder la lettre)')),
+              champTexte(nom, 'Nom societe'), champTexte(rccm, 'RCCM'),
+              champTexte(adresse, 'Adresse'), champTexte(contact, 'Contact'),
+            ])),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
+              FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Enregistrer')),
+            ],
+          ),
         ));
     if (ok != true || nom.text.trim().isEmpty) return;
     if (s == null) {
-      societes.add({'id': DateTime.now().millisecondsSinceEpoch.toString(), 'nom': nom.text.trim(), 'rccm': rccm.text.trim(), 'adresse': adresse.text.trim(), 'contact': contact.text.trim()});
+      societes.add({'id': DateTime.now().millisecondsSinceEpoch.toString(), 'nom': nom.text.trim(), 'rccm': rccm.text.trim(), 'adresse': adresse.text.trim(), 'contact': contact.text.trim(), 'logo': logo});
       await _log('Creation societe ${nom.text.trim()}');
     } else {
-      s['nom'] = nom.text.trim(); s['rccm'] = rccm.text.trim(); s['adresse'] = adresse.text.trim(); s['contact'] = contact.text.trim();
+      s['nom'] = nom.text.trim(); s['rccm'] = rccm.text.trim(); s['adresse'] = adresse.text.trim(); s['contact'] = contact.text.trim(); s['logo'] = logo;
       await _log('Modification societe ${nom.text.trim()}');
     }
     _sauver();
@@ -331,29 +437,116 @@ class _HomePageState extends State<HomePage> {
         'statut': 'En cours', 'forms': {}, 'pieces': [], 'creeLe': maintenant(),
       };
 
+  // ---------- PDF pro avec tableaux ----------
   Future<File> _pdf(Map<String, dynamic> insp) async {
     final soc = societes.where((e) => e['id'] == insp['societeId']);
     final al = alertes(insp);
     final forms = Map<String, dynamic>.from(insp['forms'] ?? {});
-    final doc = pw.Document();
-    doc.addPage(pw.MultiPage(build: (c) => [
-          pw.Text('RAPPORT DE CONTROLE EXPORTATION', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
-          pw.Text('Code : ${insp['code']}   Statut : ${insp['statut']}   Inspecteur : ${widget.user['nom']}'),
-          pw.Text('Societe : ${soc.isEmpty ? '-' : soc.first['nom']}   RCCM : ${soc.isEmpty ? '-' : soc.first['rccm']}'),
-          pw.Text('Formulaires remplis : ${formsRemplis(insp)}/13'),
-          pw.SizedBox(height: 12),
-          pw.Text(al.isEmpty ? 'CONFORME : aucune incoherence detectee' : 'ALERTES (${al.length})',
-              style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-          ...al.map((e) => pw.Text('- $e')),
-          pw.SizedBox(height: 12),
-          for (final f in formulaires) ...[
-            pw.Text('${f.id} ${f.titre}', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-            if (forms[f.id] == null) pw.Text('  Non rempli'),
-            if (forms[f.id] != null)
-              ...(forms[f.id] as Map).entries.where((e) => e.value.toString().isNotEmpty).map((e) => pw.Text('  ${e.key} : ${e.value}')),
-            pw.SizedBox(height: 6),
+    final pieces = (insp['pieces'] as List?) ?? [];
+    const bleu = PdfColor.fromInt(0xFF0F172A);
+    const orange = PdfColor.fromInt(0xFFF59E0B);
+    const gris = PdfColor.fromInt(0xFFE2E8F0);
+    pw.Widget cellule(String t, {bool gras = false, PdfColor? fondC, PdfColor? couleur}) => pw.Container(
+          padding: const pw.EdgeInsets.all(6), color: fondC,
+          child: pw.Text(t, style: pw.TextStyle(fontSize: 10, color: couleur,
+              fontWeight: gras ? pw.FontWeight.bold : pw.FontWeight.normal)),
+        );
+    pw.Widget tableau(List<List<String>> lignes, {bool entete = false}) => pw.Table(
+          border: pw.TableBorder.all(color: gris, width: 0.7),
+          columnWidths: const {0: pw.FlexColumnWidth(1.2), 1: pw.FlexColumnWidth(2)},
+          children: [
+            for (int i = 0; i < lignes.length; i++)
+              pw.TableRow(children: [
+                cellule(lignes[i][0], gras: true, fondC: entete && i == 0 ? bleu : gris,
+                    couleur: entete && i == 0 ? PdfColors.white : null),
+                cellule(lignes[i][1], fondC: entete && i == 0 ? bleu : null,
+                    couleur: entete && i == 0 ? PdfColors.white : null),
+              ]),
           ],
-        ]));
+        );
+    final doc = pw.Document();
+    doc.addPage(pw.MultiPage(
+      margin: const pw.EdgeInsets.all(28),
+      footer: (c) => pw.Text('Controle Exportations • ${insp['code']} • Page ${c.pageNumber}/${c.pagesCount}',
+          style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey)),
+      build: (c) => [
+        pw.Container(
+          padding: const pw.EdgeInsets.all(16),
+          decoration: const pw.BoxDecoration(color: bleu, borderRadius: pw.BorderRadius.all(pw.Radius.circular(10))),
+          child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+            pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+              pw.Text('RAPPORT DE CONTROLE', style: pw.TextStyle(fontSize: 20, color: PdfColors.white, fontWeight: pw.FontWeight.bold)),
+              pw.Text('EXPORTATIONS', style: pw.TextStyle(fontSize: 20, color: orange, fontWeight: pw.FontWeight.bold)),
+            ]),
+            pw.Container(
+              padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: pw.BoxDecoration(color: al.isEmpty ? PdfColors.green : PdfColors.red,
+                  borderRadius: const pw.BorderRadius.all(pw.Radius.circular(20))),
+              child: pw.Text(al.isEmpty ? 'CONFORME' : '${al.length} ALERTES',
+                  style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold)),
+            ),
+          ]),
+        ),
+        pw.SizedBox(height: 14),
+        tableau([
+          ['INFORMATIONS GENERALES', ''],
+          ['Code inspection', '${insp['code']}'],
+          ['Statut', '${insp['statut']}'],
+          ['Inspecteur', '${widget.user['nom']} (${widget.user['email']})'],
+          ['Societe', soc.isEmpty ? '-' : '${soc.first['nom']}'],
+          ['RCCM', soc.isEmpty ? '-' : '${soc.first['rccm']}'],
+          ['Adresse', soc.isEmpty ? '-' : '${soc.first['adresse']}'],
+          ['Contact', soc.isEmpty ? '-' : '${soc.first['contact']}'],
+          ['Formulaires remplis', '${formsRemplis(insp)} / 13'],
+          ['Pieces jointes', '${pieces.length}'],
+          ['Rapport genere le', maintenant()],
+        ], entete: true),
+        pw.SizedBox(height: 14),
+        pw.Text('RESULTAT DE LA CONFRONTATION', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
+        pw.SizedBox(height: 6),
+        if (al.isEmpty)
+          tableau([['Resultat', 'Aucune incoherence detectee entre les formulaires remplis']])
+        else
+          pw.Table(border: pw.TableBorder.all(color: gris, width: 0.7),
+              columnWidths: const {0: pw.FlexColumnWidth(0.4), 1: pw.FlexColumnWidth(4)},
+              children: [
+                pw.TableRow(children: [cellule('N', gras: true, fondC: PdfColors.red, couleur: PdfColors.white),
+                    cellule('Incoherence detectee', gras: true, fondC: PdfColors.red, couleur: PdfColors.white)]),
+                for (int i = 0; i < al.length; i++)
+                  pw.TableRow(children: [cellule('${i + 1}'), cellule(al[i])]),
+              ]),
+        pw.SizedBox(height: 14),
+        pw.Text('PIECES JOINTES : ${pieces.length}', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
+        pw.SizedBox(height: 6),
+        if (pieces.isEmpty)
+          tableau([['Pieces', 'Aucune piece jointe']])
+        else
+          tableau([for (int i = 0; i < pieces.length; i++) ['Piece ${i + 1}', '${pieces[i]['nom']}']]),
+        for (final f in formulaires) ...[
+          pw.SizedBox(height: 16),
+          pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: const pw.BoxDecoration(color: bleu, borderRadius: pw.BorderRadius.all(pw.Radius.circular(6))),
+            child: pw.Text('${f.id} — ${f.titre}',
+                style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 12)),
+          ),
+          pw.SizedBox(height: 6),
+          if (forms[f.id] == null || (forms[f.id] as Map).values.every((e) => e.toString().trim().isEmpty))
+            tableau([['Etat', 'Formulaire non rempli']])
+          else
+            tableau([
+              for (final ch in f.champs)
+                if (((forms[f.id] as Map)[ch.cle] ?? '').toString().trim().isNotEmpty)
+                  [ch.label, '${(forms[f.id] as Map)[ch.cle]}'],
+            ]),
+        ],
+        pw.SizedBox(height: 20),
+        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+          pw.Text('Signature inspecteur : ___________________'),
+          pw.Text('Date : ${maintenant().substring(0, 10)}'),
+        ]),
+      ],
+    ));
     final dir = await getApplicationDocumentsDirectory();
     final file = File('${dir.path}/${insp['code']}.pdf');
     await file.writeAsBytes(await doc.save());
@@ -363,12 +556,71 @@ class _HomePageState extends State<HomePage> {
   Future<void> _envoyerEmailChef(Map<String, dynamic> insp) async {
     if (emailsChef.isEmpty) return message(context, 'Ajoute d abord un e-mail de chef dans Parametres');
     final al = alertes(insp);
-    final corps = 'Rapport ${insp['code']}\nFormulaires : ${formsRemplis(insp)}/13\n'
+    final corps = 'Rapport ${insp['code']}\nFormulaires : ${formsRemplis(insp)}/13\nPieces jointes : ${(insp['pieces'] as List).length}\n'
         '${al.isEmpty ? 'CONFORME' : 'Alertes :\n${al.map((e) => '- $e').join('\n')}'}'
         '\n\nLe PDF est a joindre depuis le bouton Partager.';
     final uri = Uri.parse('mailto:${emailsChef.join(',')}?subject=${Uri.encodeComponent('Rapport ${insp['code']}')}&body=${Uri.encodeComponent(corps)}');
     if (await canLaunchUrl(uri)) { await launchUrl(uri); await _log('E-mail rapport ${insp['code']} vers ${emailsChef.join(', ')}'); }
     else message(context, 'Aucune application e-mail trouvee');
+  }
+
+  // ---------- Export Excel (CSV), export/import JSON ----------
+  String _csvCell(Object? v) => '"${(v ?? '').toString().replaceAll('"', '""')}"';
+  Future<void> _exportExcel() async {
+    final lignes = <String>[];
+    lignes.add(['Code', 'Societe', 'Statut', 'Formulaire', 'Champ', 'Valeur', 'Alertes', 'Pieces jointes'].map(_csvCell).join(';'));
+    for (final insp in inspections) {
+      final soc = societes.where((e) => e['id'] == insp['societeId']);
+      final forms = Map<String, dynamic>.from(insp['forms'] ?? {});
+      for (final f in formulaires) {
+        final m = forms[f.id] as Map?;
+        if (m == null) continue;
+        for (final ch in f.champs) {
+          final v = (m[ch.cle] ?? '').toString();
+          if (v.trim().isEmpty) continue;
+          lignes.add([insp['code'], soc.isEmpty ? '' : soc.first['nom'], insp['statut'],
+              '${f.id} ${f.titre}', ch.label, v, alertes(insp).length, (insp['pieces'] as List).length]
+              .map(_csvCell).join(';'));
+        }
+      }
+    }
+    final dir = await getApplicationDocumentsDirectory();
+    final file = File('${dir.path}/export_excel_${DateTime.now().millisecondsSinceEpoch}.csv');
+    await file.writeAsString('\uFEFF${lignes.join('\n')}');
+    await Share.shareXFiles([XFile(file.path)], text: 'Export Excel des inspections');
+    await _log('Export Excel (${inspections.length} inspections)');
+  }
+  Future<void> _exportJson() async {
+    final data = {
+      'application': 'Controle Exportations', 'version': 1, 'exporteLe': maintenant(),
+      'compte': widget.user['email'], 'societes': societes, 'inspections': inspections,
+      'journal': journal, 'emailsChef': emailsChef,
+    };
+    final dir = await getApplicationDocumentsDirectory();
+    final file = File('${dir.path}/sauvegarde_${DateTime.now().millisecondsSinceEpoch}.json');
+    await file.writeAsString(const JsonEncoder.withIndent('  ').convert(data));
+    await Share.shareXFiles([XFile(file.path)], text: 'Sauvegarde complete de la base');
+    await _log('Export JSON de la base');
+  }
+  Future<void> _importJson() async {
+    final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json']);
+    if (r == null || r.files.single.path == null) return;
+    try {
+      final data = jsonDecode(await File(r.files.single.path!).readAsString()) as Map<String, dynamic>;
+      if (!await _confirmer('Importer cette sauvegarde ? Elle remplace les donnees actuelles de ton compte.')) return;
+      societes = (data['societes'] as List).map((e) => Map<String, dynamic>.from(e)).toList();
+      inspections = (data['inspections'] as List).map((e) => Map<String, dynamic>.from(e)).toList();
+      journal = ((data['journal'] ?? []) as List).map((e) => Map<String, dynamic>.from(e)).toList();
+      emailsChef = ((data['emailsChef'] ?? []) as List).map((e) => e.toString()).toList();
+      final p = await SharedPreferences.getInstance();
+      await p.setStringList(kEmailsChef, emailsChef);
+      await sauverListe(kJournal, journal);
+      await _sauver();
+      await _log('Import JSON de la base');
+      message(context, 'Base importee : ${societes.length} societes, ${inspections.length} inspections');
+    } catch (e) {
+      message(context, 'Fichier JSON invalide');
+    }
   }
 
   Widget _carteInspection(Map<String, dynamic> insp) {
@@ -382,8 +634,14 @@ class _HomePageState extends State<HomePage> {
           Chip(label: Text(al.isEmpty ? 'CONFORME' : '${al.length} ALERTES'),
               backgroundColor: al.isEmpty ? Colors.green.shade800 : Colors.red.shade800),
         ]),
-        Text('${soc.isEmpty ? 'Sans societe' : soc.first['nom']} • ${insp['statut']} • Formulaires ${formsRemplis(insp)}/13', style: const TextStyle(color: texte2)),
-        if (al.isNotEmpty) ...al.take(3).map((e) => Text('• $e', style: const TextStyle(color: Colors.redAccent, fontSize: 12))),
+        Text('${soc.isEmpty ? 'Sans societe' : soc.first['nom']} • ${insp['statut']} • Formulaires ${formsRemplis(insp)}/13 • Pieces ${(insp['pieces'] as List).length}', style: const TextStyle(color: texte2)),
+        const SizedBox(height: 6),
+        ClipRRect(borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(value: formsRemplis(insp) / 13, minHeight: 6,
+                backgroundColor: Colors.white12, color: accent)),
+        if (al.isNotEmpty) ...al.take(3).map((e) => Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('• $e', style: const TextStyle(color: Colors.redAccent, fontSize: 12)))),
         Wrap(spacing: 6, children: [
           TextButton.icon(icon: const Icon(Icons.edit), label: const Text('Ouvrir'), onPressed: () => _ouvrirInspection(insp)),
           TextButton.icon(icon: const Icon(Icons.picture_as_pdf), label: const Text('PDF'),
@@ -426,40 +684,204 @@ class _HomePageState extends State<HomePage> {
         )));
   }
 
-  @override Widget build(BuildContext c) {
-    final q = norm(recherche.text);
-    final inspFiltrees = inspections.where((i) => q.isEmpty || norm(jsonEncode(i)).contains(q)).toList();
-    final pages = <Widget>[
-      ListView(padding: const EdgeInsets.all(16), children: [
+  // ---------- Dashboard pro ----------
+  Widget _stat(String titre, String valeur, IconData icone, Color couleur) => Expanded(child: Container(
+        margin: const EdgeInsets.all(5), padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [couleur.withOpacity(0.28), carte]),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: couleur.withOpacity(0.55)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icone, color: couleur, size: 26),
+          const SizedBox(height: 8),
+          Text(valeur, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+          Text(titre, style: const TextStyle(color: texte2, fontSize: 12)),
+        ]),
+      ));
+
+  Widget _dashboard() {
+    final conformes = inspections.where((i) => alertes(i).isEmpty).length;
+    final enAlerte = inspections.length - conformes;
+    final totalAlertes = inspections.fold<int>(0, (s, i) => s + alertes(i).length);
+    final totalPieces = inspections.fold<int>(0, (s, i) => s + (i['pieces'] as List).length);
+    final moyenneForms = inspections.isEmpty ? 0.0
+        : inspections.fold<int>(0, (s, i) => s + formsRemplis(i)) / inspections.length;
+    return RefreshIndicator(onRefresh: _charger, child: ListView(padding: const EdgeInsets.all(14), children: [
+      Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xFF1E3A5F), Color(0xFF0F172A)]),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: accent.withOpacity(0.5)),
+        ),
+        child: Row(children: [
+          const Icon(Icons.local_shipping, size: 52, color: accent),
+          const SizedBox(width: 14),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Bonjour ${widget.user['nom']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+            const Text('Inspecteur • Controle des exportations', style: TextStyle(color: texte2)),
+            Text('Derniere actualisation : ${maintenant()}', style: const TextStyle(color: texte2, fontSize: 12)),
+          ])),
+        ]),
+      ),
+      const SizedBox(height: 12),
+      Row(children: [
+        _stat('Societes', '${societes.length}', Icons.business, Colors.blueAccent),
+        _stat('Inspections', '${inspections.length}', Icons.fact_check, accent),
+      ]),
+      Row(children: [
+        _stat('Conformes', '$conformes', Icons.verified, Colors.greenAccent),
+        _stat('En alerte', '$enAlerte', Icons.warning, Colors.redAccent),
+      ]),
+      Row(children: [
+        _stat('Alertes totales', '$totalAlertes', Icons.report, Colors.orangeAccent),
+        _stat('Pieces jointes', '$totalPieces', Icons.attach_file, Colors.purpleAccent),
+      ]),
+      const SizedBox(height: 10),
+      Container(padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: carte, borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: bordure)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Avancement moyen des dossiers', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          ClipRRect(borderRadius: BorderRadius.circular(8),
+              child: LinearProgressIndicator(value: moyenneForms / 13, minHeight: 12,
+                  backgroundColor: Colors.white12, color: accent)),
+          const SizedBox(height: 6),
+          Text('${moyenneForms.toStringAsFixed(1)} formulaires remplis sur 13 en moyenne',
+              style: const TextStyle(color: texte2)),
+          const SizedBox(height: 14),
+          const Text('Repartition conformite', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          if (inspections.isEmpty)
+            const Text('Aucune inspection pour le moment', style: TextStyle(color: texte2))
+          else
+            Row(children: [
+              Expanded(flex: max(conformes, 0), child: Container(height: 16,
+                  decoration: const BoxDecoration(color: Colors.green,
+                      borderRadius: BorderRadius.horizontal(left: Radius.circular(8))))),
+              Expanded(flex: max(enAlerte, 0), child: Container(height: 16,
+                  decoration: const BoxDecoration(color: Colors.red,
+                      borderRadius: BorderRadius.horizontal(right: Radius.circular(8))))),
+            ]),
+          const SizedBox(height: 6),
+          Text('Vert : conformes ($conformes) • Rouge : en alerte ($enAlerte)',
+              style: const TextStyle(color: texte2, fontSize: 12)),
+        ])),
+      const SizedBox(height: 16),
+      const Text('Dernieres inspections', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 8),
+      if (inspections.isEmpty)
+        const Text('Cree une societe puis une inspection pour commencer.', style: TextStyle(color: texte2)),
+      ...inspections.take(5).map(_carteInspection),
+      const SizedBox(height: 16),
+      const Text('Exports et sauvegarde', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        FilledButton.icon(icon: const Icon(Icons.table_chart), label: const Text('Export Excel'),
+            onPressed: _exportExcel),
+        FilledButton.icon(icon: const Icon(Icons.backup), label: const Text('Exporter la base JSON'),
+            onPressed: _exportJson),
+        OutlinedButton.icon(icon: const Icon(Icons.restore), label: const Text('Importer la base JSON'),
+            onPressed: _importJson),
+      ]),
+      const SizedBox(height: 24),
+    ]));
+  }
+
+  Widget _pageSocietes() => RefreshIndicator(onRefresh: _charger,
+      child: ListView(padding: const EdgeInsets.all(14), children: [
+        Container(padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [Color(0xFF1E3A5F), carte]),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: accent.withOpacity(0.45)),
+          ),
+          child: Row(children: [
+            const Icon(Icons.business, size: 44, color: accent),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Espace societes', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+              Text('${societes.length} societe(s) • ${inspections.length} inspection(s)',
+                  style: const TextStyle(color: texte2)),
+            ])),
+          ])),
+        const SizedBox(height: 14),
         if (societes.isEmpty) const Text('Aucune societe. Appuie sur + Societe.', style: TextStyle(color: texte2)),
         ...societes.map((s) {
           final ses = inspections.where((i) => i['societeId'] == s['id']).toList();
           final rouges = ses.where((i) => alertes(i).isNotEmpty).length;
-          return Card(color: carte, margin: const EdgeInsets.only(bottom: 10), child: ListTile(
-            leading: CircleAvatar(backgroundColor: accent, child: Text(s['nom'].toString().substring(0, 1).toUpperCase(), style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold))),
-            title: Text(s['nom'], style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text('RCCM ${s['rccm']}\n${ses.length} inspections • $rouges rouges'),
-            isThreeLine: true,
-            trailing: Wrap(children: [
-              IconButton(icon: const Icon(Icons.add_circle, color: accent), tooltip: 'Nouvelle inspection',
-                  onPressed: () => _ouvrirInspection(_nouvelleInspection(s))),
-              IconButton(icon: const Icon(Icons.edit), onPressed: () => _formSociete(s)),
-              IconButton(icon: const Icon(Icons.delete, color: Colors.redAccent), onPressed: () async {
-                if (await _confirmer('Supprimer ${s['nom']} et ses ${ses.length} inspections ?')) {
-                  inspections.removeWhere((i) => i['societeId'] == s['id']);
-                  societes.remove(s); await _log('Suppression societe ${s['nom']}'); _sauver();
-                }
-              }),
+          final conformes = ses.length - rouges;
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [Color(0xFF243B55), carte]),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: bordure),
+              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.35), blurRadius: 10, offset: const Offset(0, 5))],
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                _avatarSociete(s, 30),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(s['nom'], style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+                  Text('RCCM ${s['rccm']}', style: const TextStyle(color: accent, fontSize: 12)),
+                  if ((s['adresse'] ?? '').toString().isNotEmpty)
+                    Text(s['adresse'], style: const TextStyle(color: texte2, fontSize: 12)),
+                  if ((s['contact'] ?? '').toString().isNotEmpty)
+                    Text(s['contact'], style: const TextStyle(color: texte2, fontSize: 12)),
+                ])),
+              ]),
+              const SizedBox(height: 12),
+              Row(children: [
+                _miniStat('${ses.length}', 'Inspections', Colors.blueAccent),
+                _miniStat('$conformes', 'Conformes', Colors.greenAccent),
+                _miniStat('$rouges', 'En alerte', Colors.redAccent),
+              ]),
+              const SizedBox(height: 8),
+              Wrap(spacing: 6, children: [
+                FilledButton.icon(icon: const Icon(Icons.add), label: const Text('Inspection'),
+                    onPressed: () => _ouvrirInspection(_nouvelleInspection(s))),
+                OutlinedButton.icon(icon: const Icon(Icons.edit), label: const Text('Modifier / logo'),
+                    onPressed: () => _formSociete(s)),
+                IconButton(icon: const Icon(Icons.delete, color: Colors.redAccent), onPressed: () async {
+                  if (await _confirmer('Supprimer ${s['nom']} et ses ${ses.length} inspections ?')) {
+                    inspections.removeWhere((i) => i['societeId'] == s['id']);
+                    societes.remove(s); await _log('Suppression societe ${s['nom']}'); _sauver();
+                  }
+                }),
+              ]),
             ]),
-          ));
+          );
         }),
-      ]),
+        const SizedBox(height: 70),
+      ]));
+
+  Widget _miniStat(String v, String l, Color c) => Expanded(child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 3), padding: const EdgeInsets.symmetric(vertical: 9),
+        decoration: BoxDecoration(color: c.withOpacity(0.14), borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: c.withOpacity(0.45))),
+        child: Column(children: [
+          Text(v, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: c)),
+          Text(l, style: const TextStyle(color: texte2, fontSize: 11)),
+        ]),
+      ));
+
+  @override Widget build(BuildContext c) {
+    final q = norm(recherche.text);
+    final inspFiltrees = inspections.where((i) => q.isEmpty || norm(jsonEncode(i)).contains(q)).toList();
+    final pages = <Widget>[
+      _dashboard(),
+      _pageSocietes(),
       Column(children: [
         Padding(padding: const EdgeInsets.all(16), child: TextField(controller: recherche,
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(labelText: 'Rechercher lot, code, camion, scelle...', prefixIcon: Icon(Icons.search)))),
-        Expanded(child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16),
-            children: inspFiltrees.map(_carteInspection).toList())),
+        Expanded(child: RefreshIndicator(onRefresh: _charger,
+            child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: inspFiltrees.map(_carteInspection).toList()))),
       ]),
       ListView(padding: const EdgeInsets.all(16), children: [
         if (journal.isEmpty) const Text('Journal vide', style: TextStyle(color: texte2)),
@@ -469,19 +891,24 @@ class _HomePageState extends State<HomePage> {
       _parametres(),
     ];
     return Scaffold(
-      appBar: AppBar(title: Text(['Societes', 'Inspections', 'Journal', 'Parametres'][onglet]),
-          actions: [Padding(padding: const EdgeInsets.only(right: 12),
-              child: Center(child: Text(widget.user['nom'], style: const TextStyle(color: texte2))))]),
+      appBar: AppBar(title: Text(['Dashboard', 'Societes', 'Inspections', 'Journal', 'Parametres'][onglet]),
+          actions: [
+            IconButton(icon: const Icon(Icons.refresh), tooltip: 'Actualiser',
+                onPressed: () async { await _charger(); message(context, 'Donnees actualisees'); }),
+            Padding(padding: const EdgeInsets.only(right: 12),
+                child: Center(child: Text(widget.user['nom'], style: const TextStyle(color: texte2)))),
+          ]),
       body: pages[onglet],
-      floatingActionButton: onglet == 0
+      floatingActionButton: onglet == 1
           ? FloatingActionButton.extended(onPressed: () => _formSociete(), icon: const Icon(Icons.add), label: const Text('Societe'))
-          : onglet == 1
+          : onglet == 2
               ? FloatingActionButton.extended(
                   onPressed: societes.isEmpty ? () => message(context, 'Cree d abord une societe') : () => _ouvrirInspection(_nouvelleInspection()),
                   icon: const Icon(Icons.add), label: const Text('Inspection'))
               : null,
       bottomNavigationBar: NavigationBar(selectedIndex: onglet, onDestinationSelected: (i) => setState(() => onglet = i),
           destinations: const [
+            NavigationDestination(icon: Icon(Icons.dashboard), label: 'Dashboard'),
             NavigationDestination(icon: Icon(Icons.business), label: 'Societes'),
             NavigationDestination(icon: Icon(Icons.fact_check), label: 'Inspections'),
             NavigationDestination(icon: Icon(Icons.history), label: 'Journal'),
@@ -515,6 +942,19 @@ class _HomePageState extends State<HomePage> {
           final p = await SharedPreferences.getInstance();
           await p.setStringList(kEmailsChef, emailsChef); setState(() {});
         }, child: const Text('Ajouter')),
+      ]),
+      const Divider(height: 36),
+      const Text('Donnees', style: TextStyle(fontWeight: FontWeight.bold)),
+      const SizedBox(height: 10),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        FilledButton.icon(icon: const Icon(Icons.table_chart), label: const Text('Export Excel'),
+            onPressed: _exportExcel),
+        FilledButton.icon(icon: const Icon(Icons.backup), label: const Text('Exporter la base JSON'),
+            onPressed: _exportJson),
+        OutlinedButton.icon(icon: const Icon(Icons.restore), label: const Text('Importer la base JSON'),
+            onPressed: _importJson),
+        OutlinedButton.icon(icon: const Icon(Icons.refresh), label: const Text('Actualiser'),
+            onPressed: () async { await _charger(); message(context, 'Donnees actualisees'); }),
       ]),
       const SizedBox(height: 24),
       OutlinedButton.icon(icon: const Icon(Icons.logout), label: const Text('Se deconnecter'),
